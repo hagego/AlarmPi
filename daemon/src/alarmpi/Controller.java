@@ -155,6 +155,8 @@ class Controller implements Runnable, IMqttMessageListener{
 		MqttClient.getMqttClient().subscribe(MQTT_TOPIC_SUB_TEMPERATURE, this);
 		MqttClient.getMqttClient().subscribe(MQTT_TOPIC_SUB_ALL_OFF, this);
 		MqttClient.getMqttClient().subscribe(MQTT_TOPIC_SUB_SET_ALARM, this);
+		MqttClient.getMqttClient().subscribe(MQTT_TOPIC_SUB_SKIP_NEXT_ALARM, this);
+		
 		
 		if(externalAlarmCount>0) {
 			MqttClient.getMqttClient().subscribe(MQTT_TOPIC_SUB_EXTERNAL_ALARM, this);
@@ -388,6 +390,9 @@ class Controller implements Runnable, IMqttMessageListener{
 					MqttClient.getMqttClient().publishToDisplay(MQTT_TOPIC_PUB_DISPLAY_WASTE_COLLECTION, textToPublish);
 					
 					// publish next alarm
+					Alarm.publishNextAlarm();
+
+					// code for old (small) display
 					Alarm alarm = lastHour>=12 ? Alarm.getNextAlarmTomorrow() : Alarm.getNextAlarmToday();
 					if(alarm!=null) {
 						// AlarmPi Display expects next alarm time as second of day
@@ -1288,6 +1293,11 @@ class Controller implements Runnable, IMqttMessageListener{
 			allOff(true);
 		}
 		
+		if(topic.endsWith(MQTT_TOPIC_SUB_SKIP_NEXT_ALARM)) {
+			log.fine("MQTT skipNextAlarm message arrived");
+			Alarm.skipNextAlarm();
+		}
+
 		if(topic.endsWith(MQTT_TOPIC_SUB_EXTERNAL_ALARM)) {
 			log.fine("MQTT externalAlarm message arrived, alarm ID="+message.toString());
 			
@@ -1345,6 +1355,9 @@ class Controller implements Runnable, IMqttMessageListener{
 
 	// publish to this topic to set an alarm for today or tomorrow
 	private final static String MQTT_TOPIC_SUB_SET_ALARM         = "setAlarm";
+
+	// publish to this topic to skip the next active alarm (today or tomorrow)
+	private final static String MQTT_TOPIC_SUB_SKIP_NEXT_ALARM      = "skipAlarm";
 
 	// publish to this topic to trigger an alarm message
 	private final static String MQTT_TOPIC_SUB_EXTERNAL_ALARM    = "externalAlarm";

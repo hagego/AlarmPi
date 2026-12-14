@@ -1,6 +1,8 @@
 #include <Wire.h>
 #include <Arduino.h>
-#include "Arduino_GFX_Library.h"
+#include <ArduinoOTA.h>
+#include <U8g2lib.h>
+#include "Arduino_GFX.h"
 #include "TouchDrvGT911.hpp"
 #include <SPI.h>
 #include "WS_CH32_IO.h"
@@ -23,12 +25,20 @@
 //
 // global objects
 //
+
 // MQTT broker IP address
 const char* mqtt_server = "192.168.178.27";
 
+// WiFi and MQTT clients
 WiFiClient               wifiClient;
 PubSubClient             mqttClient(wifiClient);
 char                     mqttFullClientName[64];
+char                     buffer[128];
+
+// time of day separated into hours, minutes, seconds
+uint8_t time_h=0,
+        time_m=0,
+        time_s=0;
 
 HWCDC USBSerial;
 
@@ -47,15 +57,18 @@ Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
     14 /* G0 */, 13 /* G1 */, 12 /* G2 */, 11 /* G3 */, 10 /* G4 */, 9 /* G5 */,
     5 /* B0 */, 45 /* B1 */, 48 /* B2 */, 47 /* B3 */, 21 /* B4 */,
     1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
-    1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */);
+    1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
+         0,  GFX_NOT_DEFINED,  false,
+       0,  0, 480*10 /*bounce_buffer_size_px */);
 Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
-    480 /* width */, 480 /* height */, rgbpanel, 2 /* rotation */, true /* auto_flush */,
+    480 /* width */, 480 /* height */, rgbpanel, 0 /* no rotation */, true /* auto_flush */,
     bus, GFX_NOT_DEFINED /* RST */, st7701_type1_init_operations, sizeof(st7701_type1_init_operations));
 
+// BH1750 light sensor initialization
 BH1750 lightMeter(0x23);
 
-UI ui(gfx);
-
+// UI object
+UI ui(gfx,mqttClient);
 
 void i2c_scan() {
   USBSerial.println("Scanning I2C bus...");
@@ -113,6 +126,76 @@ bool init_gt911_with_probe(int sda_pin, int scl_pin) {
   }
 }
 
+// MQTT callback function
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  USBSerial.printf("MQTT Message arrived [%s] length=%d value=",topic,length);
+  for (int i = 0; i < length; i++) {
+    USBSerial.print((char)payload[i]);
+  }
+  USBSerial.println();
+
+  char payloadString[length+1];
+  strncpy(payloadString,(char*)payload,length);
+  payloadString[length] = 0;
+    
+  if(strcmp(topic,mqttTopicSubscribeSecondsSinceMidnight)==0) {
+    uint32_t secondsSinceMidnight = atol(payloadString);
+    USBSerial.printf("received seconds since midnight: %d\n",secondsSinceMidnight);
+
+    // send old time as alive signal as response
+    sprintf(buffer,"%d",time_h*3600UL+time_m*60UL+time_s);
+    USBSerial.println("sending alive ping");
+    mqttClient.publish(mqttTopicPublishAlive, buffer);
+
+    if(secondsSinceMidnight>86400) {
+      secondsSinceMidnight = 86400;
+    }
+    time_h = secondsSinceMidnight/3600;
+    time_m = (secondsSinceMidnight-time_h*3600)/60;
+    time_s = (secondsSinceMidnight-time_h*3600-time_m*60);
+    ui.updateTime(time_h,time_m);
+  }
+
+  if(strcmp(topic,mqttTopicSubscribeNextAlarm)==0) {
+    if(length==0 || strncmp(payloadString,"none",4)==0) {
+      ui.setNextAlarmTime(' ', 99, 99);
+      ui.updateAlarmTime();
+      return;
+    }
+
+    // parse next alarm time from string (HH:MM)
+    int offset = 0;
+    int hour   = 0;
+    int minute = 0;
+    char day   = ' ';
+
+    if(strncmp(payloadString,"today",4)==0) {
+      offset = 5; // skip "today" and the following space if present
+      day = 'h';  // today
+    }
+    if(strncmp(payloadString,"tomorrow",4)==0) {
+      offset = 9; // skip "tomorrow" and the following space if present
+      day = 'm';  // tomorrow
+    }
+
+    if (sscanf(payloadString+offset, "%d:%d", &hour, &minute) == 2) {
+      ui.setNextAlarmTime(day,hour, minute);
+      ui.updateAlarmTime();
+    }
+
+    return;
+  }
+
+  if(strcmp(topic,mqttTopicSubscribeTemperature)==0) {
+    int8_t temperature = atoi(payloadString);
+    USBSerial.printf("received temperature: %d\n",temperature);
+  //  ui.displayTemperature(temperature);
+
+    return;
+  }
+}
+
+
 void setup() {
   USBSerial.begin(115200);
 
@@ -127,6 +210,7 @@ void setup() {
   } else {
     USBSerial.println("Error initialising BH1750");
   }
+
 
   // Connect to WiFi network
   WiFi.mode(WIFI_STA);
@@ -149,13 +233,44 @@ void setup() {
 
   USBSerial.printf(F("\nConnected to WiFi, IP address=%s\n"), WiFi.localIP().toString().c_str());
 
-  WS_CH32_IO::setPwm(Wire,230);
+  // connect to MQTT broker
+  mqttClient.setServer(mqtt_server, 1883);
+  mqttClient.setCallback(mqttCallback);
+  
+  sprintf(mqttFullClientName,"%s-%s",mqttClientName,WiFi.localIP().toString().c_str());
+  USBSerial.printf("Attempting MQTT connection to broker at %s as client %s\n",mqtt_server,mqttFullClientName);
+    
+  // Attempt to connect
+  if (mqttClient.connect(mqttFullClientName)) {
+    USBSerial.printf("connected to MQTT broker at %s as client %s\n",mqtt_server,mqttFullClientName);
+
+    // subscribe to topics
+    mqttClient.subscribe(MQTT_PREFIX_DISPLAY "#");
+
+    // Once connected, publish an announcement...
+    mqttClient.publish(mqttTopicPublishConnected, buffer);
+  }
+  else {
+    USBSerial.println(F("connection failed"));
+  }
+
+  // Initialize OTA updates
+  ArduinoOTA.setHostname("alarmpi-display");
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onError([](ota_error_t error) {
+    USBSerial.printf("OTA error: %u\n", error);
+  });
+  ArduinoOTA.begin();
+
+
+  WS_CH32_IO::setPwm(Wire,100); // 230
 
   gfx->begin();
   gfx->fillScreen(RGB565_BLACK);
 
   gt911_available = init_gt911_with_probe(15, 7);
   if (gt911_available) {
+    USBSerial.println("GT911 found");
     GT911.setHomeButtonCallback([](void *user_data) {
       USBSerial.println("Home button pressed!");
     },
@@ -163,65 +278,156 @@ void setup() {
     GT911.setMaxTouchPoint(1); // max is 5
   } else {
     USBSerial.println("GT911 not found; running in LCD-only mode for ESP32-S3-LCD-4.");
-    gfx->setTextColor(RGB565_BLACK);
-    gfx->setTextSize(2);
-    gfx->setCursor(48, 220);
-    gfx->println("LCD-only mode");
-    gfx->setCursor(48, 250);
-    gfx->println("GT911 touch not found");
+
   }
 
-  ui.updateTime(12, 34); // Example usage of the UI class to display time
+  // Initialize the main screen
+  ui.handleMainScreen(0, 0);
 }
 
+uint8_t loopCounter = 0;
+uint8_t loopCounterDisplayOn = 0;
+
 void loop() {
-    if (lightMeter.measurementReady()) {
-    float lux = lightMeter.readLightLevel();
-    // USBSerial.print("Light: ");
-    // USBSerial.print(lux);
-    // USBSerial.println(" lx");
-  }
+  ArduinoOTA.handle();
 
   if (!gt911_available) {
     delay(100);
     return;
   }
-  uint8_t touched = GT911.getPoint(x, y, GT911.getSupportTouchPoint());
-  if (touched > 0) {
-    USBSerial.print(millis());
-    USBSerial.print("ms ");
-    for (int i = 0; i < touched; ++i) {
-      int16_t touchX = x[i];
-      int16_t touchY = y[i];
+
+  // reconnect to WIFI if needed
+  while (WiFi.status() != WL_CONNECTED){
+    USBSerial.println("WIFI disconnected");
+    WiFi.begin(WIFI_SSID, WIFI_PSK);
+    uint8_t timeout = 60;
+    while (timeout && (WiFi.status() != WL_CONNECTED)) {
+      timeout--;
+      delay(1000);
+    }
+    if(WiFi.status() == WL_CONNECTED) {
+      USBSerial.println("WIFI reconnected");
+
+      if (mqttClient.connect(mqttFullClientName)) {
+        USBSerial.printf("reconnected in loop() to MQTT broker at %s as client %s",mqtt_server,mqttFullClientName);
+
+        // subscribe to topics again
+        mqttClient.subscribe(MQTT_PREFIX_DISPLAY "#");
+        mqttClient.subscribe(MQTT_PREFIX_DAEMON "#");
+
+        // Once connected, publish an announcement...
+        mqttClient.publish(mqttTopicPublishConnected, buffer);
+      }
+    }
+    else {
+      USBSerial.println("WIFI reconnect failed. Rebooting...");
+      // reboot
+      ESP.restart();
+    }
+  }
+
+  // check for MQTT messages
+  mqttClient.loop();
+
+
+  loopCounter++;
+  if(loopCounter>=10) {
+    // 1 second passed
+    loopCounter = 0;
+
+    // adjust time
+    time_s++;
+    if(time_s>=60) {
+      // new minute
+      time_s=0;
+      time_m++;
+
+      USBSerial.printf("new minute start: %d\n", time_m);
+
+      // check MQTT client state and feed watchdog if connected
+      if(!mqttClient.connected()) {
+        ESP.restart();
+      }
+
+      if(time_m>=60) {
+        time_m=0;
+        time_h++;
+        if(time_h>=24) {
+          time_h=0;
+        }
+      }
+      ui.updateTime(time_h,time_m);
+
+      if(loopCounterDisplayOn>0) {
+        loopCounterDisplayOn--;
+      }
+      else {
+        // check illuminance
+        if (lightMeter.measurementReady()) {
+          float lux = lightMeter.readLightLevel();
+          USBSerial.printf("Luminance: %.1f lx\n", lux);
+
+          if(lux>20) {
+            WS_CH32_IO::setPwm(Wire,100);
+          }
+          else {
+            if(lux>5) {
+              WS_CH32_IO::setPwm(Wire,200);
+            }
+            else {
+              WS_CH32_IO::setPwm(Wire,230);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // sleep for 98ms
+  delay(98);
+
+  static bool wasPressed = false;
+
+  TouchPoints touchPoints = GT911.getTouchPoints();
+  bool isPressed = touchPoints.hasPoints();
+  if (isPressed && !wasPressed) {
+    // keep display on for 10s
+    WS_CH32_IO::setPwm(Wire,100);
+    loopCounterDisplayOn = 100; // 10s assuming loop runs every 100ms
+
+    for (int i = 0; i < touchPoints.getPointCount(); ++i) {
+      int16_t touchX = touchPoints.getPoint(i).x;
+      int16_t touchY = touchPoints.getPoint(i).y;
+
       switch (gfx->getRotation()) {
         case 0:
           break;
         case 1:
-          touchX = y[i];
-          touchY = gfx->height() - x[i];
+          touchX = touchPoints.getPoint(i).y;
+          touchY = gfx->height() - touchPoints.getPoint(i).x;
           break;
         case 2:
-          touchX = gfx->width() - x[i];
-          touchY = gfx->height() - y[i];
+          touchX = gfx->width() - touchPoints.getPoint(i).x;
+          touchY = gfx->height() - touchPoints.getPoint(i).y;
           break;
         case 3:
-          touchX = gfx->width() - y[i];
-          touchY = x[i];
+          touchX = gfx->width() - touchPoints.getPoint(i).y;
+          touchY = touchPoints.getPoint(i).x;
           break;
       }
-      USBSerial.print("X[");
-      USBSerial.print(i);
-      USBSerial.print("]:");
-      USBSerial.print(x[i]);
-      USBSerial.print(" ");
-      USBSerial.print(" Y[");
-      USBSerial.print(i);
-      USBSerial.print("]:");
-      USBSerial.print(y[i]);
-      USBSerial.print(" ");
+      USBSerial.printf("touch detected X[%d]:%d Y[%d]:%d\n", i, touchPoints.getPoint(i).x, i, touchPoints.getPoint(i).y);
 
-      gfx->fillCircle(touchX, touchY, 5, RGB565_BLUE);
+      ui.handleMainScreen(touchX, touchY);
+      ui.handleAlarmScreen(touchX, touchY);
+      ui.updateTime(time_h,time_m);
     }
-    USBSerial.println();
+    
+
+    // delay(2000); // delay to debounce touch events
+    // time_s++;
   }
+  wasPressed = isPressed;
 }
+
+
+

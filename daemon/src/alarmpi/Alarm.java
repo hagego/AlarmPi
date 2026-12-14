@@ -489,6 +489,28 @@ public class Alarm {
 	static void setStorageDirectory(String storageDirectory) {
 		storagePath = Paths.get(storageDirectory, storageFile);
 	}
+
+	/**
+	 * publish next alarm t oday or tomorrow on MQTT broker
+	 */
+	public static void publishNextAlarm() {
+		MqttClient mqttClient = MqttClient.getMqttClient();
+		if(mqttClient!=null) {
+			Alarm nextAlarm = Alarm.getNextAlarmToday();
+			if(nextAlarm!=null) {
+				mqttClient.publishToDisplay(MQTT_TOPIC_NEXT_ALARM, String.format("today %02d:%02d", nextAlarm.time.getHour(), nextAlarm.time.getMinute()));
+			}
+			else {
+				nextAlarm = Alarm.getNextAlarmTomorrow();
+				if(nextAlarm!=null) {
+					mqttClient.publishToDisplay(MQTT_TOPIC_NEXT_ALARM, String.format("tomorrow %02d:%02d", nextAlarm.time.getHour(), nextAlarm.time.getMinute()));
+				}
+				else {
+					mqttClient.publishToDisplay(MQTT_TOPIC_NEXT_ALARM, "none");
+				}
+			}
+		}
+	}
 	
 	/**
 	 * stores the alarm list as Json object to a file
@@ -504,10 +526,8 @@ public class Alarm {
 		JsonObjectBuilder builder = Json.createBuilderFactory(null).createObjectBuilder();
 		builder.add("name", Configuration.getConfiguration().getName())
 		       .add("alarms", Alarm.getAlarmListAsJsonArray());
-		MqttClient mqttClient = MqttClient.getMqttClient();
-		if(mqttClient!=null) {
-			mqttClient.publish(MQTT_TOPIC_ALARMLIST, builder.build().toString());
-		}
+
+		publishNextAlarm();
 		
 		try {
 			FileWriter writer = new FileWriter(storagePath.toFile());
@@ -557,6 +577,8 @@ public class Alarm {
 		if(mqttClient!=null) {
 			mqttClient.publish(MQTT_TOPIC_ALARMLIST, builder.build().toString());
 		}
+
+		publishNextAlarm();
 	}
 	
 	/**
@@ -568,6 +590,24 @@ public class Alarm {
 			.filter(alarm -> alarm.getTime().isAfter(LocalTime.now()))
 			.min( (alarm1,alarm2) -> alarm1.time.compareTo(alarm2.time))
 			.orElse(null);
+	}
+
+	/**
+	 * skips the next active alarm (today or tomorrow)
+	 */
+	static void skipNextAlarm() {
+		Alarm nextAlarm = getNextAlarmToday();
+		if(nextAlarm != null) {
+			nextAlarm.setSkipOnce(true);
+			storeAlarmList();
+		}
+		else {
+			nextAlarm = getNextAlarmTomorrow();
+			if(nextAlarm != null) {
+				nextAlarm.setSkipOnce(true);
+				storeAlarmList();
+			}
+		}
 	}
 	
 	/**
@@ -681,6 +721,7 @@ public class Alarm {
 	//
 	private boolean             modified         = false;               // flag to indicate if alarm got modified and changes need to be processed
 	
-	final static String MQTT_TOPIC_ALARMLIST   = "alarmlist";   // published topic, contains alarm list in JSON format
+	final static String MQTT_TOPIC_ALARMLIST   = "alarmList";       // published topic, contains alarm list in JSON format
+	final static String MQTT_TOPIC_NEXT_ALARM  = "nextAlarmTime";   // published topic, contains alarm details of the next alarm or empty string
 }
 

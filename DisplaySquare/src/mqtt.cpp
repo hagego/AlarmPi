@@ -6,22 +6,21 @@
 const char* mqttClientName = "alarmpidisplay";
 
 // topics to publish
-const char* mqttTopicPublishConnected           = MQTT_PREFIX "connected";                   // published after connect
-const char* mqttTopicPublishAlive               = MQTT_PREFIX "alive";                       // published periodically as alive signal
-const char* mqttTopicPublishButtonLightOn       = MQTT_PREFIX "buttonLightOn";               // published when light on button is pushed
-const char* mqttTopicPublishButtonLightOff      = MQTT_PREFIX "buttonLightOff";              // published when light on button is pushed
-const char* mqttTopicPublishButtonRadioOn       = MQTT_PREFIX "buttonRadioOn";               // published when radio on button is pushed
-const char* mqttTopicPublishButtonRadioOff      = MQTT_PREFIX "buttonRadioOff";              // published when radio off button is pushed
-const char* mqttTopicPublishButtonVentilatorOn  = MQTT_PREFIX "buttonVentilatorOn";          // published when ventilator on button is pushed
-const char* mqttTopicPublishButtonVentilatorOff = MQTT_PREFIX "buttonVentilatorOff";        // published when ventilator off button is pushed
-const char* mqttTopicPublishButtonSkipAlarm     = MQTT_PREFIX "buttonSkipAlarm";             // published when skip alarm buttin is pushed
-const char* mqttTopicPublishSetAlarm            = MQTT_PREFIX "setAlarm";                    // published when a new alarm time must be set
+const char* mqttTopicPublishConnected               = MQTT_PREFIX_DISPLAY "connected";                   // published after connect
+const char* mqttTopicPublishAlive                   = MQTT_PREFIX_DISPLAY "alive";                       // published periodically as alive signal
+const char* mqttTopicPublishButtonLightOn           = MQTT_PREFIX_DISPLAY "buttonLightOn";               // published when light on button is pushed
+const char* mqttTopicPublishButtonLightOff          = MQTT_PREFIX_DISPLAY "buttonLightOff";              // published when light on button is pushed
+const char* mqttTopicPublishButtonVentilatorOn      = MQTT_PREFIX_DISPLAY "buttonVentilatorOn";          // published when ventilator on button is pushed
+const char* mqttTopicPublishButtonVentilatorOff     = MQTT_PREFIX_DISPLAY "buttonVentilatorOff";         // published when ventilator off button is pushed
+
+const char* mqttTopicPublishSkipAlarm               = MQTT_PREFIX_DAEMON  "skipAlarm";                   // published to skip the next alarm
+const char* mqttTopicPublishSetAlarm                = MQTT_PREFIX_DAEMON  "setAlarm";                    // published to set a new alarm time
 
 // topics to subscribe
-const char* mqttTopicSubscribeSecondsSinceMidnight  = MQTT_PREFIX "secondsSinceMidnight";   // sets the local time (integer, seconds since midnight)
-const char* mqttTopicSubscribeTemperature           = MQTT_PREFIX "temperature";            // sets the temperature (integer, degree celcious)
-const char* mqttTopicSubscribeBacklight             = MQTT_PREFIX "backlight";              // sets the backlight brightness in percent
-const char* mqttTopicSubscribeLight                 = MQTT_PREFIX "light";                  // sets the status of the light (on/off)
-const char* mqttTopicSubscribeNextAlarm             = MQTT_PREFIX "nextAlarm";              // sets the next alarm display (integer, seconds since midnight)
-const char* mqttTopicSubscribeWasteCollection       = MQTT_PREFIX "wasteCollection";        // sets the waste collection display (string)
+const char* mqttTopicSubscribeSecondsSinceMidnight  = MQTT_PREFIX_DISPLAY "secondsSinceMidnight";   // sets the local time (integer, seconds since midnight)
+const char* mqttTopicSubscribeTemperature           = MQTT_PREFIX_DISPLAY "temperature";            // sets the temperature (integer, degree celcious)
+const char* mqttTopicSubscribeBacklight             = MQTT_PREFIX_DISPLAY "backlight";              // sets the backlight brightness in percent
+const char* mqttTopicSubscribeLight                 = MQTT_PREFIX_DISPLAY "light";                  // sets the status of the light (on/off)
+const char* mqttTopicSubscribeNextAlarm             = MQTT_PREFIX_DISPLAY "nextAlarmTime";          // sets the next alarm display (string)
+const char* mqttTopicSubscribeWasteCollection       = MQTT_PREFIX_DISPLAY "wasteCollection";        // sets the waste collection display (string)
 

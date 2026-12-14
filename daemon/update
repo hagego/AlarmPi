@@ -1,5 +1,5 @@
 SSHKEY=$HOME/Documents/Zertifikate/sshkey_generic_raspberry.private-ssh
-HOST=alarmpi
+HOST=alarmpi.local
 #HOST=192.168.178.144
 TARGET=alarmpi@$HOST:/opt/alarmpi
 
