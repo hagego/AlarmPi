@@ -26,6 +26,11 @@
 // global objects
 //
 
+// luminance values
+constexpr uint8_t LUMINANCE_DARK   = 230;
+constexpr uint8_t LUMINANCE_MEDIUM = 200;
+constexpr uint8_t LUMINANCE_HIGH   = 100; 
+
 // MQTT broker IP address
 const char* mqtt_server = "192.168.178.27";
 
@@ -140,10 +145,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     
   if(strcmp(topic,mqttTopicSubscribeSecondsSinceMidnight)==0) {
     uint32_t secondsSinceMidnight = atol(payloadString);
-    USBSerial.printf("received seconds since midnight: %d\n",secondsSinceMidnight);
+    USBSerial.printf("received seconds since midnight: %ld\n",secondsSinceMidnight);
 
     // send old time as alive signal as response
-    sprintf(buffer,"%d",time_h*3600UL+time_m*60UL+time_s);
+    sprintf(buffer,"%ld",time_h*3600UL+time_m*60UL+time_s);
     USBSerial.println("sending alive ping");
     mqttClient.publish(mqttTopicPublishAlive, buffer);
 
@@ -327,7 +332,9 @@ void loop() {
   }
 
   // check for MQTT messages
-  mqttClient.loop();
+  if( !mqttClient.loop()) {
+    ESP.restart();
+  }
 
 
   loopCounter++;
@@ -337,6 +344,12 @@ void loop() {
 
     // adjust time
     time_s++;
+
+    // decrement display-on counter if active
+    if(loopCounterDisplayOn>0) {
+      loopCounterDisplayOn--;
+    }
+
     if(time_s>=60) {
       // new minute
       time_s=0;
@@ -358,24 +371,22 @@ void loop() {
       }
       ui.updateTime(time_h,time_m);
 
-      if(loopCounterDisplayOn>0) {
-        loopCounterDisplayOn--;
-      }
-      else {
+      
+      if(loopCounterDisplayOn==0) {
         // check illuminance
         if (lightMeter.measurementReady()) {
           float lux = lightMeter.readLightLevel();
           USBSerial.printf("Luminance: %.1f lx\n", lux);
 
           if(lux>20) {
-            WS_CH32_IO::setPwm(Wire,100);
+            WS_CH32_IO::setPwm(Wire,LUMINANCE_HIGH);
           }
           else {
             if(lux>5) {
-              WS_CH32_IO::setPwm(Wire,200);
+              WS_CH32_IO::setPwm(Wire,LUMINANCE_MEDIUM);
             }
             else {
-              WS_CH32_IO::setPwm(Wire,230);
+              WS_CH32_IO::setPwm(Wire,LUMINANCE_DARK);
             }
           }
         }
@@ -392,7 +403,7 @@ void loop() {
   bool isPressed = touchPoints.hasPoints();
   if (isPressed && !wasPressed) {
     // keep display on for 10s
-    WS_CH32_IO::setPwm(Wire,100);
+    WS_CH32_IO::setPwm(Wire,LUMINANCE_HIGH);
     loopCounterDisplayOn = 100; // 10s assuming loop runs every 100ms
 
     for (int i = 0; i < touchPoints.getPointCount(); ++i) {
@@ -421,10 +432,6 @@ void loop() {
       ui.handleAlarmScreen(touchX, touchY);
       ui.updateTime(time_h,time_m);
     }
-    
-
-    // delay(2000); // delay to debounce touch events
-    // time_s++;
   }
   wasPressed = isPressed;
 }

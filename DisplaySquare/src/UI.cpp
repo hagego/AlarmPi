@@ -204,6 +204,11 @@ void UI::handleAlarmScreen(uint16_t touchX, uint16_t touchY) {
             if(touchX >= BUTTON_HOUR_X + i*BUTTON_HOUR_DISTANCE + i * BUTTON_HOUR_WIDTH &&
             touchX <= BUTTON_HOUR_X + i*BUTTON_HOUR_DISTANCE + i * BUTTON_HOUR_WIDTH + BUTTON_HOUR_WIDTH) {
                 USBSerial.printf("hour selected: %d\n", i + BUTTON_HOUR_START);
+
+                if(selectedAlarmHourIndex != -1) {
+                    createButton(BUTTON_HOUR_X + selectedAlarmHourIndex*BUTTON_HOUR_DISTANCE + selectedAlarmHourIndex * BUTTON_HOUR_WIDTH, BUTTON_HOUR_Y, BUTTON_HOUR_WIDTH, BUTTON_HOUR_HEIGHT,
+                                String(selectedAlarmHourIndex + BUTTON_HOUR_START).c_str(), true, false);
+                }
                 
                 createButton(BUTTON_HOUR_X + i*BUTTON_HOUR_DISTANCE + i * BUTTON_HOUR_WIDTH, BUTTON_HOUR_Y, BUTTON_HOUR_WIDTH, BUTTON_HOUR_HEIGHT,
                             String(i + BUTTON_HOUR_START).c_str(), true, selectedAlarmHourIndex != i);
@@ -220,6 +225,11 @@ void UI::handleAlarmScreen(uint16_t touchX, uint16_t touchY) {
             if(touchX >= BUTTON_MINUTE_X + i*BUTTON_MINUTE_DISTANCE + i * BUTTON_MINUTE_WIDTH &&
             touchX <= BUTTON_MINUTE_X + i*BUTTON_MINUTE_DISTANCE + i * BUTTON_MINUTE_WIDTH + BUTTON_MINUTE_WIDTH ) {
                 USBSerial.printf("minute selected: %d\n", i*10 + BUTTON_MINUTE_START);
+
+                if(selectedAlarmMinuteIndex != -1) {
+                    createButton(BUTTON_MINUTE_X + selectedAlarmMinuteIndex*BUTTON_MINUTE_DISTANCE + selectedAlarmMinuteIndex * BUTTON_MINUTE_WIDTH, BUTTON_MINUTE_Y, BUTTON_MINUTE_WIDTH, BUTTON_MINUTE_HEIGHT,
+                                String(selectedAlarmMinuteIndex*10 + BUTTON_MINUTE_START).c_str(), true, false);
+                }
 
                 createButton(BUTTON_MINUTE_X + i*BUTTON_MINUTE_DISTANCE + i * BUTTON_MINUTE_WIDTH, BUTTON_MINUTE_Y, BUTTON_MINUTE_WIDTH, BUTTON_MINUTE_HEIGHT,
                                 String(i*10 + BUTTON_MINUTE_START).c_str(), true, selectedAlarmMinuteIndex != i);
