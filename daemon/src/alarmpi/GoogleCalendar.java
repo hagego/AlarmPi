@@ -95,6 +95,7 @@ public class GoogleCalendar {
 		}
 		GoogleAuthorizationCodeFlow flow;
 		try {
+			log.fine("Using tokens directory: " + tokensDirectory);
 			flow = new GoogleAuthorizationCodeFlow.Builder(HTTP_TRANSPORT, GsonFactory.getDefaultInstance(), clientSecrets, SCOPES)
 					.setDataStoreFactory(new FileDataStoreFactory(new java.io.File(tokensDirectory)))
 					.setAccessType("offline").build();
